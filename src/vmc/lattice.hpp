@@ -4,6 +4,9 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstdio>
+#include <string>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -41,6 +44,23 @@ namespace vmc
     private:
         static cplx phase(cplx z, int w) { return w == 0 ? cplx(1.0) : (w > 0 ? z : std::conj(z)); }
     };
+
+    // File-name tag of a boundary condition, one letter per direction:
+    // P (+1), A (-1), T<angle/pi> (general twist). E.g. "PA", "T0.2228T0.09549".
+    inline std::string bc_tag(const FermionBC &bc)
+    {
+        auto letter = [](cplx b) -> std::string
+        {
+            if (std::abs(b - cplx(1.0)) < 1e-12)
+                return "P";
+            if (std::abs(b + cplx(1.0)) < 1e-12)
+                return "A";
+            char s[32];
+            std::snprintf(s, sizeof s, "T%.4g", std::arg(b) / std::acos(-1.0));
+            return s;
+        };
+        return letter(bc.b1) + letter(bc.b2);
+    }
 
     inline int floordiv(int a, int b) { return (a >= 0) ? a / b : -((-a + b - 1) / b); }
     inline int pmod(int a, int b) { return ((a % b) + b) % b; }

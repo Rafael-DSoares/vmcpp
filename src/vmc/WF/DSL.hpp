@@ -13,11 +13,14 @@
 
 #pragma once
 #include <cmath>
+#include <cstdio>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
+#include "vmc/dpp.hpp"
 #include "vmc/lattice.hpp"
+#include "vmc/random.hpp"
 #include "vmc/types.hpp"
 
 namespace vmc
@@ -34,7 +37,7 @@ namespace vmc
         Mat<cplx> H = Mat<cplx>::Zero(N, N);
         for (const Bond &b : lat.nn_bonds())
         {
-            const double px = (lat.x(b.i) % 2 == 0) ? 1.0 : -1.0;
+            const double px = (lat.x(b.i) % 2 == 0) ? 1.0 : -1.0; //parity factor to change the 0 or pi flux
             const double s = (b.dir == 0) ? 1.0 : (b.dir == 1 ? px : -px);
             const cplx t = s * bc.factor(b); // it affects the boudaries
             H(b.i, b.j) += t;
@@ -67,6 +70,13 @@ namespace vmc
     template <class T = double>
     class DSL
     {
+    private:
+        int N_, n_occ_; /// Number of sites and number occupations
+        Mat<T> U_;        // N x N/2 occupied orbitals, this is the same for different multiple walkers
+        Vec<double> eps_; // mean-field spectrum
+        double gap_ = 0;
+        FermionBC bc_;    // spinon boundary condition (enters tag / meta)
+
     public:
         using scalar = T;
 
@@ -80,7 +90,8 @@ namespace vmc
             Vec<T> c;
         };
 
-        DSL(const TriangularLattice &lat, const FermionBC &bc) : N_(lat.num_sites()), n_occ_(lat.num_sites() / 2)
+        DSL(const TriangularLattice &lat, const FermionBC &bc)
+            : N_(lat.num_sites()), n_occ_(lat.num_sites() / 2), bc_(bc)
         {
             const Mat<cplx> Hc = dsl_hopping(lat, bc);
             Mat<T> H;
@@ -107,6 +118,19 @@ namespace vmc
 
         // ---- interface used by the generic code (local_energy, sampler) ----
 
+        // Starting configuration for a Markov chain: up sites drawn exactly from |det A_up|^2
+        // (projection DPP on the occupied orbitals), down spins on the remaining sites.
+        // det A_dn can still vanish in rare cases -> init_state throws and the caller retries.
+        Config initial_config(Random &rng) const
+        {
+            const IVec up = sample_projection_dpp(U_, rng);
+            Config cfg;
+            cfg.sigma = SpinVec::Constant(N_, -1);
+            for (int k = 0; k < up.size(); ++k)
+                cfg.sigma(up(k)) = 1;
+            return cfg;
+        }
+
         State init_state(const Config &cfg) const
         {
             if (cfg.size() != N_)
@@ -119,24 +143,27 @@ namespace vmc
             st.site_up.resize(n_occ_);
             st.site_dn.resize(n_occ_);
             st.label.resize(N_);
-            for (int i = 0, ku = 0, kd = 0; i < N_; ++i)
+
+            for (int i = 0, ku = 0, kd = 0; i < N_; i++)
             {
                 if (cfg.sigma(i) > 0)
                 {
-                    st.label(i) = ku;
-                    st.site_up(ku++) = i;
+
+                    st.label(i) = ku;     // local position of site i in the matrix
+                    st.site_up(ku++) = i; /// List of site up
                 }
                 else
                 {
-                    st.label(i) = kd;
-                    st.site_dn(kd++) = i;
+                    st.label(i) = kd;     // local position of site i in the matrix
+                    st.site_dn(kd++) = i; /// List of site dn
                 }
             }
 
+            /// Get inverse to do Sherman-Morrison:
             st.Ainv_up = inverse_or_throw(U_(st.site_up, Eigen::placeholders::all));
             st.Ainv_dn = inverse_or_throw(U_(st.site_dn, Eigen::placeholders::all));
-            st.w.resize(n_occ_);
-            st.c.resize(n_occ_);
+            st.w.resize(n_occ_); // sherman-morrison vector 1
+            st.c.resize(n_occ_); // sherman-morrison vector 2
             return st;
         }
 
@@ -163,17 +190,28 @@ namespace vmc
 
         int num_params() const { return 0; }
 
+        // ---- output: file name part and header entries (see io.hpp) ----
+
+        // "DSL_bc" + one letter per direction: P (+1), A (-1), T<angle/pi> (general twist).
+        std::string tag() const { return "DSL_bc" + bc_tag(bc_); }
+
+        Meta meta() const
+        {
+            return {{"wf", "DSL"},
+                    {"bc", to_str(bc_.b1) + " " + to_str(bc_.b2)},
+                    {"gap", to_str(gap_)},
+                    {"num_params", "0"},
+                    {"params", ""}}; // variational parameters (none for the plain DSL)
+        }
+
         // ---- info ----
         double gap() const { return gap_; }
+        int n_sites() const { return N_; }
+        int n_occupied() const { return n_occ_; }
         const Vec<double> &energies() const { return eps_; }
         const Mat<T> &orbitals() const { return U_; }
 
     private:
-        int N_, n_occ_;
-        Mat<T> U_;        // N x N/2 occupied orbitals
-        Vec<double> eps_; // mean-field spectrum
-        double gap_ = 0;
-
         static Mat<T> inverse_or_throw(const Mat<T> &A)
         {
             Eigen::FullPivLU<Mat<T>> lu(A);

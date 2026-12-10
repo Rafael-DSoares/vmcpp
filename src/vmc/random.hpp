@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <boost/random/xoshiro.hpp>
 #include <cstdint>
+#include <stdexcept>
+
+#include "vmc/types.hpp"
 
 namespace vmc
 {
@@ -23,6 +26,27 @@ namespace vmc
 
         // uniform in {0, ..., n-1}
         int uniform_int(int n) { return std::min(static_cast<int>(uniform() * n), n - 1); }
+
+        // index i in {0, ..., w.size()-1} with probability w_i / sum(w).
+        // Weights need not be normalized; they must be >= 0 with a positive sum.
+        int sample_discrete(const Vec<double> &w)
+        {
+            const double target = uniform() * w.sum();
+            double cumulative = 0.0;
+            int last = -1; // last index with positive weight (fallback against round-off)
+            for (int i = 0; i < w.size(); ++i)
+            {
+                if (w(i) <= 0.0)
+                    continue;
+                cumulative += w(i);
+                last = i;
+                if (target < cumulative)
+                    return i;
+            }
+            if (last < 0)
+                throw std::invalid_argument("Random::sample_discrete: all weights are zero");
+            return last;
+        }
 
     private:
         boost::random::xoshiro256d rng_;

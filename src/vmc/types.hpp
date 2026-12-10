@@ -3,12 +3,40 @@
 #include <Eigen/Dense>
 #include <complex>
 #include <cstdint>
+#include <cstdio>
+#include <iomanip>
+#include <sstream>
+#include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace vmc
 {
     using cplx = std::complex<double>;
+
+    // Ordered (key, value) pairs for file headers (WF::meta(), run parameters; see io.hpp).
+    using Meta = std::vector<std::pair<std::string, std::string>>;
+
+    // Full-precision text form of a number (17 significant digits, round-trips doubles).
+    template <class X>
+    std::string to_str(const X &x)
+    {
+        std::ostringstream os;
+        os << std::setprecision(17) << x;
+        return os.str();
+    }
+
+    // Fixed-width coupling format for file names (5 decimals), so that files of a phase-diagram
+    // scan sort and parse consistently: 1 -> "1.00000", 0.125 -> "0.12500", -0.3 -> "-0.30000".
+    inline std::string coupling_str(double x)
+    {
+        if (x == 0.0)
+            x = 0.0; // avoid "-0.00000"
+        char s[32];
+        std::snprintf(s, sizeof s, "%.5f", x);
+        return s;
+    }
 
     // Eigen shorthands
     template <class T>
