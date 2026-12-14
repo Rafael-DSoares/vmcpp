@@ -24,9 +24,9 @@ namespace vmc
 {
     struct Bond
     {
-        int i, j;   // j = i + d (with wrapping)
-        int dir;    // index into the direction list it came from
-        int wx, wy; // times the bond crosses the x / y boundary (+1, 0, -1)
+        int64_t i, j;   // j = i + d (with wrapping)
+        int64_t dir;    // index into the direction list it came from
+        int64_t wx, wy; // times the bond crosses the x / y boundary (+1, 0, -1)
     };
 
     // Boundary condition seen by the fermions (spinons). A fermion hopping across the
@@ -42,7 +42,7 @@ namespace vmc
         cplx factor(const Bond &b) const { return phase(b1, b.wx) * phase(b2, b.wy); }
 
     private:
-        static cplx phase(cplx z, int w) { return w == 0 ? cplx(1.0) : (w > 0 ? z : std::conj(z)); }
+        static cplx phase(cplx z, int64_t w) { return w == 0 ? cplx(1.0) : (w > 0 ? z : std::conj(z)); }
     };
 
     // File-name tag of a boundary condition, one letter per direction:
@@ -62,14 +62,14 @@ namespace vmc
         return letter(bc.b1) + letter(bc.b2);
     }
 
-    inline int floordiv(int a, int b) { return (a >= 0) ? a / b : -((-a + b - 1) / b); }
-    inline int pmod(int a, int b) { return ((a % b) + b) % b; }
+    inline int64_t floordiv(int64_t a, int64_t b) { return (a >= 0) ? a / b : -((-a + b - 1) / b); }
+    inline int64_t pmod(int64_t a, int64_t b) { return ((a % b) + b) % b; }
 
     // True if some bond is a self-loop or if the same (unordered) pair appears twice.
     // Happens on clusters too small for the bond range (e.g. 3rd neighbors with L = 4).
     inline bool has_repeated_pairs(const std::vector<Bond> &bonds)
     {
-        std::set<std::pair<int, int>> seen;
+        std::set<std::pair<int64_t, int64_t>> seen;
         for (const Bond &b : bonds)
             if (b.i == b.j || !seen.insert(std::minmax(b.i, b.j)).second)
                 return true;
@@ -79,36 +79,37 @@ namespace vmc
     class TriangularLattice
     {
     public:
-        static constexpr std::array<std::array<int, 2>, 3> nn_dirs{{{1, 0}, {0, 1}, {-1, 1}}};
-        static constexpr std::array<std::array<int, 2>, 3> nnn_dirs{{{1, 1}, {-1, 2}, {2, -1}}};
-        static constexpr std::array<std::array<int, 2>, 3> nnnn_dirs{{{2, 0}, {0, 2}, {-2, 2}}};
+        static constexpr std::array<std::array<int64_t, 2>, 3> nn_dirs{{{1, 0}, {0, 1}, {-1, 1}}};
+        static constexpr std::array<std::array<int64_t, 2>, 3> nnn_dirs{{{1, 1}, {-1, 2}, {2, -1}}};
+        static constexpr std::array<std::array<int64_t, 2>, 3> nnnn_dirs{{{2, 0}, {0, 2}, {-2, 2}}};
 
-        TriangularLattice(int L1, int L2) : L1_(L1), L2_(L2)
+        TriangularLattice(int64_t L1, int64_t L2) : L1_(L1), L2_(L2)
         {
             if (L1 < 3 || L2 < 3)
                 throw std::invalid_argument("TriangularLattice: need L1, L2 >= 3"); //otherwise we have repeated bounds
 
-            const int N = num_sites();
-            for (int i = 0; i < N; ++i)
-                for (int d = 0; d < 3; ++d)
+            const int64_t N = num_sites();
+            for (int64_t i = 0; i < N; ++i){
+                for (int64_t d = 0; d < 3; ++d)
                 {
                     nn_.push_back(neighbor(i, nn_dirs[d][0], nn_dirs[d][1], d));
                     nnn_.push_back(neighbor(i, nnn_dirs[d][0], nnn_dirs[d][1], d));
                     nnnn_.push_back(neighbor(i, nnnn_dirs[d][0], nnnn_dirs[d][1], d));
                 }
+            }
         }
 
-        int L1() const { return L1_; }
-        int L2() const { return L2_; }
-        int num_sites() const { return L1_ * L2_; }
-        int x(int i) const { return i % L1_; }
-        int y(int i) const { return i / L1_; }
-        int index(int x, int y) const { return pmod(x, L1_) + L1_ * pmod(y, L2_); }
+        int64_t L1() const { return L1_; }
+        int64_t L2() const { return L2_; }
+        int64_t num_sites() const { return L1_ * L2_; }
+        int64_t x(int64_t i) const { return i % L1_; }
+        int64_t y(int64_t i) const { return i / L1_; }
+        int64_t index(int64_t x, int64_t y) const { return pmod(x, L1_) + L1_ * pmod(y, L2_); }
 
         // Neighbor of site i displaced by (dx, dy); fills the wrap counts.
-        Bond neighbor(int i, int dx, int dy, int dir = -1) const
+        Bond neighbor(int64_t i, int64_t dx, int64_t dy, int64_t dir = -1) const
         {
-            const int xn = x(i) + dx, yn = y(i) + dy;
+            const int64_t xn = x(i) + dx, yn = y(i) + dy;
             return Bond{i, index(xn, yn), dir, floordiv(xn, L1_), floordiv(yn, L2_)};
         }
 
@@ -118,7 +119,7 @@ namespace vmc
         const std::vector<Bond> &nnnn_bonds() const { return nnnn_; }
 
     private:
-        int L1_, L2_;
+        int64_t L1_, L2_;
         std::vector<Bond> nn_, nnn_, nnnn_;
     };
 

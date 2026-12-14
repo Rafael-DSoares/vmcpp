@@ -1,6 +1,7 @@
 #pragma once
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "vmc/lattice.hpp"
@@ -13,11 +14,11 @@ namespace vmc
     {
         struct Term
         {
-            int i, j;
+            int64_t i, j;
             double J;
         };
         std::vector<Term> terms;
-        int num_sites = 0;
+        int64_t num_sites = 0;
     };
 
     inline Heisenberg j1j2j3_triangular(const TriangularLattice &lat, double J1, double J2, double J3)
@@ -53,12 +54,23 @@ namespace vmc
         T e(0);
         for (const auto &t : H.terms)
         {
-            const int si = cfg.sigma(t.i), sj = cfg.sigma(t.j);
+            const int64_t si = cfg.sigma(t.i), sj = cfg.sigma(t.j);
             e += T(0.25 * t.J * si * sj); // diagonal part
             if (si != sj)
                 e += T(0.5 * t.J) * wf.ratio(st, cfg, Move{t.i, t.j}); // spin flip i <-> j
         }
         return e;
+    }
+
+    // The energy as a measurement for Walker::run / run_chains: a single value, E_loc (total, not
+    // per site). Holds a reference to H, which must outlive the returned function.
+    inline auto energy_observable(const Heisenberg &H)
+    {
+        return [&H](const auto &wf, const auto &st, const Config &cfg)
+        {
+            using T = typename std::decay_t<decltype(wf)>::scalar;
+            return Vec<T>::Constant(1, local_energy(H, wf, st, cfg));
+        };
     }
 
 } // namespace vmc

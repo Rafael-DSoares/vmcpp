@@ -18,7 +18,7 @@
 #include <string>
 #include <utility>
 
-#include "vmc/dpp.hpp"
+#include "vmc/WF/dpp.hpp"
 #include "vmc/lattice.hpp"
 #include "vmc/random.hpp"
 #include "vmc/types.hpp"
@@ -33,7 +33,7 @@ namespace vmc
         if (lat.L1() % 2 != 0)
             throw std::invalid_argument("dsl_hopping: the DSL gauge needs L1 even");
 
-        const int N = lat.num_sites();
+        const int64_t N = lat.num_sites();
         Mat<cplx> H = Mat<cplx>::Zero(N, N);
         for (const Bond &b : lat.nn_bonds())
         {
@@ -50,7 +50,7 @@ namespace vmc
     inline double half_filling_gap(const Mat<cplx> &H)
     {
         Eigen::SelfAdjointEigenSolver<Mat<cplx>> es(H, Eigen::EigenvaluesOnly);
-        const int n_occ = static_cast<int>(H.rows()) / 2;             // we want exactly half
+        const int64_t n_occ = static_cast<int64_t>(H.rows()) / 2;             // we want exactly half
         return es.eigenvalues()[n_occ] - es.eigenvalues()[n_occ - 1]; // gap
     }
 
@@ -71,7 +71,7 @@ namespace vmc
     class DSL
     {
     private:
-        int N_, n_occ_; /// Number of sites and number occupations
+        int64_t N_, n_occ_; /// Number of sites and number occupations
         Mat<T> U_;        // N x N/2 occupied orbitals, this is the same for different multiple walkers
         Vec<double> eps_; // mean-field spectrum
         double gap_ = 0;
@@ -126,8 +126,10 @@ namespace vmc
             const IVec up = sample_projection_dpp(U_, rng);
             Config cfg;
             cfg.sigma = SpinVec::Constant(N_, -1);
-            for (int k = 0; k < up.size(); ++k)
+            for (int64_t k = 0; k < up.size(); ++k)
+            {
                 cfg.sigma(up(k)) = 1;
+            }
             return cfg;
         }
 
@@ -135,7 +137,9 @@ namespace vmc
         {
             if (cfg.size() != N_)
                 throw std::invalid_argument("DSL::init_state: wrong config size");
-            const int n_up = static_cast<int>((cfg.sigma.array() > 0).count());
+
+            const int64_t n_up = static_cast<int64_t>((cfg.sigma.array() > 0).count());
+            
             if (n_up != n_occ_ || N_ - n_up != n_occ_)
                 throw std::invalid_argument("DSL::init_state: config must have S^z_tot = 0");
 
@@ -144,7 +148,7 @@ namespace vmc
             st.site_dn.resize(n_occ_);
             st.label.resize(N_);
 
-            for (int i = 0, ku = 0, kd = 0; i < N_; i++)
+            for (int64_t i = 0, ku = 0, kd = 0; i < N_; i++)
             {
                 if (cfg.sigma(i) > 0)
                 {
@@ -178,7 +182,7 @@ namespace vmc
         void update(State &st, const Config &cfg, const Move &m) const
         {
             const auto [a, b] = up_down(cfg, m);
-            const int ku = st.label(a), kd = st.label(b);
+            const int64_t ku = st.label(a), kd = st.label(b);
             const T Ru = ratio_up(st, a, b), Rd = ratio_dn(st, a, b);
             replace_row(st.Ainv_up, ku, b, Ru, st.w, st.c); // up particle ku: a -> b
             replace_row(st.Ainv_dn, kd, a, Rd, st.w, st.c); // dn particle kd: b -> a
@@ -188,7 +192,16 @@ namespace vmc
             st.label(a) = kd;
         }
 
-        int num_params() const { return 0; }
+        // ---- variational parameters (SR): none for the plain DSL ----
+        int64_t num_params() const { return 0; }
+        Vec<double> params() const { return Vec<double>(0); }
+        void set_params(const Vec<double> &p)
+        {
+            if (p.size() != 0)
+                throw std::invalid_argument("DSL::set_params: the DSL has no variational parameters");
+        }
+        // O_k(x) = d ln psi(x) / d alpha_k: empty
+        Vec<T> log_derivs(const State &, const Config &) const { return Vec<T>(0); }
 
         // ---- output: file name part and header entries (see io.hpp) ----
 
@@ -206,8 +219,8 @@ namespace vmc
 
         // ---- info ----
         double gap() const { return gap_; }
-        int n_sites() const { return N_; }
-        int n_occupied() const { return n_occ_; }
+        int64_t n_sites() const { return N_; }
+        int64_t n_occupied() const { return n_occ_; }
         const Vec<double> &energies() const { return eps_; }
         const Mat<T> &orbitals() const { return U_; }
 
@@ -221,7 +234,7 @@ namespace vmc
         }
 
         // (site holding the up spin, site holding the down spin)
-        static std::pair<int, int> up_down(const Config &cfg, const Move &m)
+        static std::pair<int64_t, int64_t> up_down(const Config &cfg, const Move &m)
         {
             if (cfg.sigma(m.i) == cfg.sigma(m.j))
                 throw std::logic_error("DSL: move between parallel spins");
@@ -229,13 +242,13 @@ namespace vmc
         }
 
         // det ratio for the up particle on a moving to b (row label(a) of A_up -> U(b,:))
-        T ratio_up(const State &st, int a, int b) const { return (U_.row(b) * st.Ainv_up.col(st.label(a))).value(); }
+        T ratio_up(const State &st, int64_t a, int64_t b) const { return (U_.row(b) * st.Ainv_up.col(st.label(a))).value(); }
         // det ratio for the down particle on b moving to a
-        T ratio_dn(const State &st, int a, int b) const { return (U_.row(a) * st.Ainv_dn.col(st.label(b))).value(); }
+        T ratio_dn(const State &st, int64_t a, int64_t b) const { return (U_.row(a) * st.Ainv_dn.col(st.label(b))).value(); }
 
         // Sherman-Morrison: row k of A replaced by U(site,:), R = det(A')/det(A).
         //   Ainv' = Ainv - Ainv(:,k) (U(site,:) Ainv - e_k) / R
-        void replace_row(Mat<T> &Ainv, int k, int site, T R, RowVec<T> &w, Vec<T> &c) const
+        void replace_row(Mat<T> &Ainv, int64_t k, int64_t site, T R, RowVec<T> &w, Vec<T> &c) const
         {
             w.noalias() = U_.row(site) * Ainv;
             w(k) -= T(1);

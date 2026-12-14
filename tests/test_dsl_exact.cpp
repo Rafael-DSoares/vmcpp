@@ -127,7 +127,7 @@ static double run_checks(const TriangularLattice &lat, const FermionBC &bc, cons
 {
     const int N = lat.num_sites();
     const DSL<T> wf(lat, bc);
-    std::printf("L = %d x %d, BC (%+.3f%+.3fi, %+.3f%+.3fi), gap %.3e\n", lat.L1(), lat.L2(), bc.b1.real(),
+    std::printf("L = %lld x %lld, BC (%+.3f%+.3fi, %+.3f%+.3fi), gap %.3e\n", (long long)lat.L1(), (long long)lat.L2(), bc.b1.real(),
                 bc.b1.imag(), bc.b2.real(), bc.b2.imag(), wf.gap());
 
     const Basis<T> B = build_basis(wf, N);

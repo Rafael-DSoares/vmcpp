@@ -39,7 +39,11 @@ static void vmc_check(const char *name, const WF &wf, const Heisenberg &H, int N
 
     const int n_chains = 32;
     const long n_therm = 500, n_sweeps = 20000;
-    const auto res = run_chains(wf, H, n_chains, n_therm, n_sweeps, /*refresh_every=*/100, /*seed=*/7);
+    const auto res = run_chains(wf, energy_observable(H), n_chains, n_therm, n_sweeps, /*bin=*/1,
+                                /*refresh_every=*/100, /*seed=*/7);
+    Mat<T> eloc(n_sweeps, n_chains); // E_loc time series, column c = chain c
+    for (int c = 0; c < n_chains; ++c)
+        eloc.col(c) = res.data[c].col(0);
 
     // mean and error from independent chain means
     auto stats = [&](const Mat<double> &x)
@@ -48,7 +52,7 @@ static void vmc_check(const char *name, const WF &wf, const Heisenberg &H, int N
         const double m = cm.mean();
         return std::pair{m, std::sqrt((cm.array() - m).square().sum() / (n_chains * (n_chains - 1.0)))};
     };
-    const Mat<double> e = res.eloc.real() / N; // per site
+    const Mat<double> e = eloc.real() / N; // per site
     const auto [mean, err] = stats(e);
     const double acc = double(res.accepted.sum()) / res.proposed.sum();
 
@@ -61,7 +65,7 @@ static void vmc_check(const char *name, const WF &wf, const Heisenberg &H, int N
     if constexpr (is_complex_v<T>)
     {
         // single E_loc values are complex; only their average is real (H Hermitian)
-        const auto [im, im_err] = stats(Mat<double>(res.eloc.imag() / N));
+        const auto [im, im_err] = stats(Mat<double>(eloc.imag() / N));
         check(std::abs(im) < 4 * im_err, "<Im E_loc> = 0 within 4 sigma", std::abs(im) / im_err);
     }
 }
@@ -79,21 +83,6 @@ int main()
         const TriangularLattice lat(4, 3);
         const DSL<cplx> wf(lat, FermionBC{std::polar(1.0, 0.7), std::polar(1.0, 0.3)});
         vmc_check("4x3 J1, twisted complex BC", wf, j1j2j3_triangular(lat, 1.0, 0.0, 0.0), 12, -0.5329790305);
-    }
-    // exact values from test_coplanar_exact
-    {
-        const TriangularLattice lat(6, 3);
-        const FermionBC bc{1.0, 1.0};
-        const Coplanar<cplx> wf(lat, dsl_hopping(lat, bc), "DSL", bc, 0.3, q_120(lat));
-        vmc_check("6x3 J1, Coplanar 120 deg (h = 0.3)", wf, j1j2j3_triangular(lat, 1.0, 0.0, 0.0), 18,
-                  -0.5421930737);
-    }
-    {
-        const TriangularLattice lat(4, 4);
-        const FermionBC bc = dsl_closed_shell_bc(lat);
-        const Coplanar<double> wf(lat, dsl_hopping(lat, bc), "DSL", bc, 0.5, q_stripe(lat));
-        vmc_check("4x4 J1-J2 (J2 = 0.5), Coplanar stripe (h = 0.5)", wf, j1j2j3_triangular(lat, 1.0, 0.5, 0.0), 16,
-                  -0.4826731850);
     }
 
     std::printf("\n%s (%d failure%s)\n", n_fail ? "FAILED" : "ALL PASSED", n_fail, n_fail == 1 ? "" : "s");

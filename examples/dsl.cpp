@@ -1,7 +1,8 @@
 // VMC energy of the projected DSL on the J1-J2-J3 triangular lattice (fixed parameters).
-// Runs n_chains independent Markov chains (OpenMP) and saves the E_loc time series to data/.
+// Runs n_chains independent Markov chains (OpenMP) and saves the E_loc series
+// (averaged over bins of `bin` sweeps) to data/.
 //
-//   ./build/dsl [L1 L2 J2 J3 seed n_chains n_sweeps]
+//   ./build/dsl [L1 L2 J2 J3 seed n_chains n_bins bin]
 
 #include <cmath>
 #include <cstdio>
@@ -19,7 +20,8 @@ int main(int argc, char **argv)
     run.J3 = argc > 4 ? std::atof(argv[4]) : 0.5;
     run.seed = argc > 5 ? std::strtoull(argv[5], nullptr, 10) : 42;
     run.n_chains = argc > 6 ? std::atoi(argv[6]) : 64;
-    run.n_sweeps = argc > 7 ? std::atol(argv[7]) : 100000;
+    run.n_bins = argc > 7 ? std::atol(argv[7]) : 100000;
+    run.bin = argc > 8 ? std::atol(argv[8]) : 1;
     run.n_therm = 10000;
     run.refresh_every = 1000;
     run.sr = false;
@@ -30,19 +32,22 @@ int main(int argc, char **argv)
 
 //    const vmc::FermionBC bc = vmc::dsl_closed_shell_bc(lat);
 
-    const vmc::FermionBC bc{1.0, -1.0}; // PBC and ABC
+    const vmc::FermionBC bc{1.0, 1.0}; // PP (periodic in both directions)
 
     const vmc::DSL<double> wf(lat, bc);
 
     std::printf("L = %d x %d, J2 = %g, J3 = %g, %zu bonds\n", run.L1, run.L2, run.J2, run.J3, H.terms.size());
 
-    std::printf("fermion BC (%+g, %+g), mean-field gap %.4e, %d variational parameters\n", bc.b1.real(),
-                bc.b2.real(), wf.gap(), wf.num_params());
+    std::printf("fermion BC (%+g, %+g), mean-field gap %.4e, %lld variational parameters\n", bc.b1.real(),
+                bc.b2.real(), wf.gap(), static_cast<long long>(wf.num_params()));
 
-    const auto res = vmc::run_chains(wf, H, run.n_chains, run.n_therm, run.n_sweeps, run.refresh_every, run.seed);
+    const auto res = vmc::run_chains(wf, vmc::energy_observable(H), run.n_chains, run.n_therm, run.n_bins, run.bin,
+                                     run.refresh_every, run.seed);
 
-    // E/N from independent chain means
-    const vmc::Vec<double> cm = res.eloc.colwise().mean().transpose() / N;
+    // E/N from independent chain means (observable 0 = E_loc)
+    vmc::Vec<double> cm(run.n_chains);
+    for (int c = 0; c < run.n_chains; ++c)
+        cm(c) = res.data[c].col(0).mean() / N;
 
     const double mean = cm.mean();
 
@@ -51,11 +56,11 @@ int main(int argc, char **argv)
                            : NAN;
 
 
-    std::printf("%d chains x %ld sweeps, acceptance %.3f\n", run.n_chains, run.n_sweeps,
+    std::printf("%d chains x %ld sweeps, acceptance %.3f\n", run.n_chains, run.n_bins * run.bin,
                 double(res.accepted.sum()) / res.proposed.sum());
     std::printf("E/N = %.6f +- %.6f\n", mean, err);
 
     const std::string path = vmc::run_filename(wf, run);
-    vmc::write_chains(path, wf, run, res);
+    vmc::write_samples(path, wf, run, res);
     std::printf("saved %s\n", path.c_str());
 }

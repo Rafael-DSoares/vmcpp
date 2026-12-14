@@ -1,12 +1,18 @@
-// Round trip of the chain files (io.hpp) and the file-name convention.
+// Round trip of the samples files (io.hpp) and the file-name convention.
 //
 //  1. run_filename = <dir>/<wf.tag()>_L.._J1-.._J2-.._J3-.._<fixed|sr>_s<seed>.dat
-//  2. write_chains -> read_chains gives bit-identical E_loc, counts and the header entries
-//     (real and complex wave functions).
+//  2. write_samples -> reading back gives bit-identical data (2 observables, bin = 3), counts
+//     and header entries (real and complex wave functions).
+//  3. bin averages equal the means of the unbinned series of the same chain.
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
+#include <type_traits>
+#include <vector>
 
 #include "vmc/vmc.hpp"
 
@@ -18,6 +24,73 @@ static void check(bool ok, const char *what, double val)
     std::printf("  [%s] %-55s %.3e\n", ok ? " ok " : "FAIL", what, val);
     if (!ok)
         ++n_fail;
+}
+
+// Reads a samples file back (header + data), for the round-trip check only.
+template <class T>
+static Samples<T> read_back(const std::string &path, Meta &h)
+{
+    std::ifstream f(path);
+    std::vector<double> vals;
+    long n_rows = 0;
+    for (std::string line; std::getline(f, line);)
+    {
+        if (line.empty())
+            continue;
+        if (line[0] == '#')
+        {
+            const auto eq = line.find(" = ");
+            if (eq != std::string::npos)
+                h.emplace_back(line.substr(2, eq - 2), line.substr(eq + 3));
+            continue;
+        }
+        std::istringstream is(line);
+        for (double x; is >> x;)
+            vals.push_back(x);
+        ++n_rows;
+    }
+    const long n_bins = std::stol(meta_get(h, "n_bins")), n_chains = std::stol(meta_get(h, "n_chains")),
+               K = std::stol(meta_get(h, "n_obs")), w = is_complex_v<T> ? 2 : 1;
+    if (n_rows != n_bins || static_cast<long>(vals.size()) != n_bins * n_chains * K * w)
+        throw std::runtime_error("read_back: data size does not match header");
+
+    Samples<T> res;
+    res.bin = std::stol(meta_get(h, "bin"));
+    res.data.assign(n_chains, Mat<T>(n_bins, K));
+    for (long b = 0; b < n_bins; ++b)
+        for (long c = 0; c < n_chains; ++c)
+            for (long k = 0; k < K; ++k)
+            {
+                const long i = ((b * n_chains + c) * K + k) * w;
+                if constexpr (is_complex_v<T>)
+                    res.data[c](b, k) = T(vals[i], vals[i + 1]);
+                else
+                    res.data[c](b, k) = vals[i];
+            }
+    auto counts = [&](const std::string &key)
+    {
+        Eigen::Matrix<long, -1, 1> v(n_chains);
+        std::istringstream is(meta_get(h, key));
+        for (long c = 0; c < n_chains; ++c)
+            is >> v(c);
+        return v;
+    };
+    res.accepted = counts("accepted");
+    res.proposed = counts("proposed");
+    return res;
+}
+
+// Two observables per measurement: E_loc and S^z_0 S^z_1 (checks the chain-major layout).
+static auto energy_and_szsz(const Heisenberg &H)
+{
+    return [&H](const auto &wf, const auto &st, const Config &cfg)
+    {
+        using T = typename std::decay_t<decltype(wf)>::scalar;
+        Vec<T> v(2);
+        v(0) = local_energy(H, wf, st, cfg);
+        v(1) = T(0.25 * cfg.sigma(0) * cfg.sigma(1));
+        return v;
+    };
 }
 
 template <class T>
@@ -33,28 +106,58 @@ static void round_trip(const char *name, const TriangularLattice &lat, const Fer
     run.seed = 3;
     run.n_chains = 3;
     run.n_therm = 10;
-    run.n_sweeps = 50;
+    run.n_bins = 50;
+    run.bin = 3;
     run.refresh_every = 20;
     run.sr = sr;
     run.dir = dir;
+    run.observable = "E_loc total, Sz_0 Sz_1";
 
     const Heisenberg H = j1j2j3_triangular(lat, run.J1, run.J2, run.J3);
-    const auto res = run_chains(wf, H, run.n_chains, run.n_therm, run.n_sweeps, run.refresh_every, run.seed);
+    const auto res =
+        run_chains(wf, energy_and_szsz(H), run.n_chains, run.n_therm, run.n_bins, run.bin, run.refresh_every, run.seed);
 
     const std::string path = run_filename(wf, run);
     std::printf("  %s\n", path.c_str());
-    write_chains(path, wf, run, res);
+    write_samples(path, wf, run, res);
 
     Meta h;
-    const auto back = read_chains<DSL<T>>(path, &h);
-    check(back.eloc.rows() == res.eloc.rows() && back.eloc.cols() == res.eloc.cols(), "shape preserved", 0.0);
-    const double diff = (back.eloc - res.eloc).cwiseAbs().maxCoeff();
-    check(diff == 0.0, "E_loc bit-identical after round trip", diff);
+    const auto back = read_back<T>(path, h);
+    bool same_shape = back.data.size() == res.data.size() && back.bin == res.bin;
+    double diff = 0.0;
+    for (size_t c = 0; same_shape && c < res.data.size(); ++c)
+    {
+        same_shape = back.data[c].rows() == res.data[c].rows() && back.data[c].cols() == res.data[c].cols();
+        if (same_shape)
+            diff = std::max(diff, (back.data[c] - res.data[c]).cwiseAbs().maxCoeff());
+    }
+    check(same_shape && back.n_obs() == 2, "shape preserved (n_chains, n_bins, n_obs = 2, bin)", 0.0);
+    check(same_shape && diff == 0.0, "data bit-identical after round trip", diff);
     check(back.accepted == res.accepted && back.proposed == res.proposed, "accepted / proposed preserved", 0.0);
     check(meta_get(h, "wf") == "DSL" && meta_get(h, "mode") == (sr ? "sr" : "fixed") &&
               meta_get(h, "L1") == std::to_string(lat.L1()) && meta_get(h, "J2") == to_str(J2) &&
-              meta_get(h, "seed") == "3",
-          "header entries (wf, mode, L1, J2, seed)", 0.0);
+              meta_get(h, "seed") == "3" && meta_get(h, "observable") == run.observable &&
+              meta_get(h, "n_sweeps") == "150",
+          "header entries (wf, mode, L1, J2, seed, observable, n_sweeps)", 0.0);
+}
+
+// Bin averages of a run with bin = 4 equal the 4-sweep means of the same run with bin = 1.
+static void bin_consistency()
+{
+    std::printf("Binning\n");
+    const TriangularLattice lat(4, 4);
+    const DSL<double> wf(lat, dsl_closed_shell_bc(lat));
+    const Heisenberg H = j1j2j3_triangular(lat, 1.0, 0.0, 0.0);
+    const auto full = run_chains(wf, energy_and_szsz(H), 2, 10, 40, 1, 7, 5);
+    const auto binned = run_chains(wf, energy_and_szsz(H), 2, 10, 10, 4, 7, 5);
+    double diff = 0.0;
+    for (int c = 0; c < 2; ++c)
+        for (int b = 0; b < 10; ++b)
+            diff = std::max(diff, (binned.data[c].row(b) - full.data[c].middleRows(4 * b, 4).colwise().mean())
+                                      .cwiseAbs()
+                                      .maxCoeff());
+    check(diff < 1e-12, "bin = 4 rows = means of 4 rows of bin = 1", diff);
+    check(full.accepted == binned.accepted, "same Markov chain (accepted counts)", 0.0);
 }
 
 int main()
@@ -88,6 +191,8 @@ int main()
     round_trip<double>("Round trip, real (4x4)", l44, dsl_closed_shell_bc(l44), 0.125, false, dir);
     round_trip<cplx>("Round trip, complex (4x3 twisted)", l43,
                      FermionBC{std::polar(1.0, 0.7), std::polar(1.0, 0.3)}, 0.0, true, dir);
+
+    bin_consistency();
 
     std::filesystem::remove_all(dir);
     std::printf("\n%s (%d failure%s)\n", n_fail ? "FAILED" : "ALL PASSED", n_fail, n_fail == 1 ? "" : "s");

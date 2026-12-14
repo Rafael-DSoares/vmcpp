@@ -26,7 +26,7 @@ static void dpp_checks(const TriangularLattice &lat, const FermionBC &bc, long n
     const DSL<T> wf(lat, bc);
     const Mat<T> &U = wf.orbitals();
     const int N = lat.num_sites(), M = wf.n_occupied();
-    std::printf("DPP  %d x %d, %s, %ld samples\n", lat.L1(), lat.L2(), is_complex_v<T> ? "complex" : "real",
+    std::printf("DPP  %lld x %lld, %s, %ld samples\n", (long long)lat.L1(), (long long)lat.L2(), is_complex_v<T> ? "complex" : "real",
                 n_samples);
 
     // exact P(S) for every subset with M sites (bit i set <=> site i up)

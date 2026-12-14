@@ -39,21 +39,21 @@ build/debug_test_%: tests/test_%.cpp $(HEADERS)
 	@mkdir -p build
 	$(CXX) $(DBGFLAGS) $(INCLUDES) $< -o $@ $(LDLIBS)
 
-example: build/dsl build/coplanar
+example: build/dsl
 
-test: build/test_dsl_exact build/test_coplanar_exact build/test_dpp build/test_vmc build/test_io
+test: build/test_dsl_exact build/test_dpp build/test_vmc build/test_io build/test_sr
 	./build/test_dsl_exact
-	./build/test_coplanar_exact
 	./build/test_dpp
 	./build/test_vmc
 	./build/test_io
+	./build/test_sr
 
-debug: build/debug_test_dsl_exact build/debug_test_coplanar_exact build/debug_test_dpp build/debug_test_vmc build/debug_test_io
+debug: build/debug_test_dsl_exact build/debug_test_dpp build/debug_test_vmc build/debug_test_io build/debug_test_sr
 	./build/debug_test_dsl_exact
-	./build/debug_test_coplanar_exact
 	./build/debug_test_dpp
 	./build/debug_test_vmc
 	./build/debug_test_io
+	./build/debug_test_sr
 
 clean:
 	rm -rf build

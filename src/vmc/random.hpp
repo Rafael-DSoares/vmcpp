@@ -9,9 +9,6 @@
 
 namespace vmc
 {
-    // xoshiro256 generator.
-    // Independent streams (Markov chains, jobs, MPI ranks) come from the SAME seed and a
-    // different `stream` index: each stream is jumped 2^128 steps ahead, so they never overlap.
     class Random
     {
     public:
@@ -25,16 +22,16 @@ namespace vmc
         double uniform() { return rng_(); }
 
         // uniform in {0, ..., n-1}
-        int uniform_int(int n) { return std::min(static_cast<int>(uniform() * n), n - 1); }
+        int64_t uniform_int(int64_t n) { return std::min(static_cast<int64_t>(uniform() * n), n - 1); }
 
         // index i in {0, ..., w.size()-1} with probability w_i / sum(w).
         // Weights need not be normalized; they must be >= 0 with a positive sum.
-        int sample_discrete(const Vec<double> &w)
+        int64_t sample_discrete(const Vec<double> &w)
         {
             const double target = uniform() * w.sum();
             double cumulative = 0.0;
-            int last = -1; // last index with positive weight (fallback against round-off)
-            for (int i = 0; i < w.size(); ++i)
+            int64_t last = -1; // last index with positive weight (fallback against round-off)
+            for (int64_t i = 0; i < w.size(); ++i)
             {
                 if (w(i) <= 0.0)
                     continue;

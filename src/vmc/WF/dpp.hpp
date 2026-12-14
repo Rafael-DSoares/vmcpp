@@ -24,16 +24,16 @@ namespace vmc
     template <class T>
     IVec sample_projection_dpp(const Mat<T> &U, Random &rng)
     {
-        const int M = static_cast<int>(U.cols());
+        const int64_t M = static_cast<int64_t>(U.cols());
 
         Vec<double> d = U.rowwise().squaredNorm(); // d_i = K_ii, sum = M
         Mat<T> Q(M, M);                             // row t = q_t, orthonormal basis of chosen rows
         IVec sites(M);
 
-        for (int t = 0; t < M; ++t)
+        for (int64_t t = 0; t < M; ++t)
         {
             // 1. site i with probability d_i / sum(d)   (sum(d) = M - t up to round-off)
-            const int i = rng.sample_discrete(d);
+            const int64_t i = rng.sample_discrete(d);
             sites(t) = i;
 
             // 2. Gram-Schmidt: residual of row i against q_0..q_{t-1}
