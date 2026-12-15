@@ -40,7 +40,7 @@ static void vmc_check(const char *name, const WF &wf, const Heisenberg &H, int N
     const int n_chains = 32;
     const long n_therm = 500, n_sweeps = 20000;
     const auto res = run_chains(wf, energy_observable(H), n_chains, n_therm, n_sweeps, /*bin=*/1,
-                                /*refresh_every=*/100, /*seed=*/7);
+                                /*refresh_every=*/100, /*max_tries=*/100, /*seed=*/7);
     Mat<T> eloc(n_sweeps, n_chains); // E_loc time series, column c = chain c
     for (int c = 0; c < n_chains; ++c)
         eloc.col(c) = res.data[c].col(0);
@@ -76,13 +76,13 @@ int main()
     {
         const TriangularLattice lat(4, 4);
         const DSL<double> wf(lat, dsl_closed_shell_bc(lat));
-        vmc_check("4x4 J1", wf, j1j2j3_triangular(lat, 1.0, 0.0, 0.0), 16, -0.5216065631);
-        vmc_check("4x4 J1-J2 (J2 = 0.5)", wf, j1j2j3_triangular(lat, 1.0, 0.5, 0.0), 16, -0.4808739182);
+        vmc_check("4x4 J1", wf, j1j2j3(lat, 1.0, 0.0, 0.0), 16, -0.5216065631);
+        vmc_check("4x4 J1-J2 (J2 = 0.5)", wf, j1j2j3(lat, 1.0, 0.5, 0.0), 16, -0.4808739182);
     }
     {
         const TriangularLattice lat(4, 3);
         const DSL<cplx> wf(lat, FermionBC{std::polar(1.0, 0.7), std::polar(1.0, 0.3)});
-        vmc_check("4x3 J1, twisted complex BC", wf, j1j2j3_triangular(lat, 1.0, 0.0, 0.0), 12, -0.5329790305);
+        vmc_check("4x3 J1, twisted complex BC", wf, j1j2j3(lat, 1.0, 0.0, 0.0), 12, -0.5329790305);
     }
 
     std::printf("\n%s (%d failure%s)\n", n_fail ? "FAILED" : "ALL PASSED", n_fail, n_fail == 1 ? "" : "s");

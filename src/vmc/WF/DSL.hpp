@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "vmc/WF/dpp.hpp"
+#include "vmc/errors.hpp"
 #include "vmc/lattice.hpp"
 #include "vmc/random.hpp"
 #include "vmc/types.hpp"
@@ -54,7 +55,7 @@ namespace vmc
         return es.eigenvalues()[n_occ] - es.eigenvalues()[n_occ - 1]; // gap
     }
 
-    // First of PP, PA, AP, AA (P = periodic, A = antiperiodic) giving a closed shell.
+    // First of PP, PA, AP, AA (P = periodic, A = antiperiodic) giving a closed shell. // only use this for debugging
     inline FermionBC dsl_closed_shell_bc(const TriangularLattice &lat, double tol = 1e-8)
     {
         for (double b1 : {1.0, -1.0})
@@ -65,6 +66,19 @@ namespace vmc
                     return bc;
             }
         throw std::runtime_error("dsl_closed_shell_bc: no closed-shell boundary condition on this cluster");
+    }
+
+    // Twisted spinon BC that moves the Dirac nodes off the k-grid while keeping C3 (equal bond
+    // energies along a1, a2, a2-a1). On L x L these are the only gapped C3-symmetric twists:
+    //   L = 4n+2: (e^{i pi/3}, e^{-i pi/3}),   L = 4n: (e^{2i pi/3}, e^{-2i pi/3}).
+    // Complex: needs DSL<cplx>.
+    inline FermionBC dsl_twist_bc(const TriangularLattice &lat)
+    {
+        if (lat.L1() != lat.L2() || lat.L1() % 2 != 0)
+            throw std::invalid_argument("dsl_twist_bc: needs an L x L cluster with L even");
+        const double theta = (lat.L1() % 4 == 0) ? 2.0 * M_PI / 3.0 : M_PI / 3.0;
+        const cplx b = std::polar(1.0, theta);
+        return FermionBC{b, std::conj(b)};
     }
 
     template <class T = double>
@@ -120,7 +134,6 @@ namespace vmc
 
         // Starting configuration for a Markov chain: up sites drawn exactly from |det A_up|^2
         // (projection DPP on the occupied orbitals), down spins on the remaining sites.
-        // det A_dn can still vanish in rare cases -> init_state throws and the caller retries.
         Config initial_config(Random &rng) const
         {
             const IVec up = sample_projection_dpp(U_, rng);
@@ -195,6 +208,7 @@ namespace vmc
         // ---- variational parameters (SR): none for the plain DSL ----
         int64_t num_params() const { return 0; }
         Vec<double> params() const { return Vec<double>(0); }
+
         void set_params(const Vec<double> &p)
         {
             if (p.size() != 0)
@@ -204,10 +218,8 @@ namespace vmc
         Vec<T> log_derivs(const State &, const Config &) const { return Vec<T>(0); }
 
         // ---- output: file name part and header entries (see io.hpp) ----
-
         // "DSL_bc" + one letter per direction: P (+1), A (-1), T<angle/pi> (general twist).
         std::string tag() const { return "DSL_bc" + bc_tag(bc_); }
-
         Meta meta() const
         {
             return {{"wf", "DSL"},
@@ -228,8 +240,9 @@ namespace vmc
         static Mat<T> inverse_or_throw(const Mat<T> &A)
         {
             Eigen::FullPivLU<Mat<T>> lu(A);
+            lu.setThreshold(1e-12); // pivots below 1e-12 * (largest pivot) count as zero
             if (!lu.isInvertible())
-                throw std::runtime_error("DSL::init_state: psi(config) = 0");
+                throw ZeroAmplitude("DSL::init_state: psi(config) = 0");
             return lu.inverse();
         }
 

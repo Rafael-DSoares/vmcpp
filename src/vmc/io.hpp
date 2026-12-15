@@ -47,7 +47,8 @@ namespace vmc
         long n_therm = 0;
         long n_bins = 0;            // stored rows; measured sweeps = n_bins * bin
         long bin = 1;               // sweeps averaged per stored row
-        int refresh_every = 0;
+        int refresh_every = 0;      // rebuild each walker's State every this many sweeps (<= 0: never)
+        int max_tries = 0;          // attempts to find a starting configuration with psi != 0 (>= 1)
         std::string observable = "E_loc total (not per site)"; // header description of the columns
         bool sr = false;          // false: fixed parameters, true: SR optimization
         std::string dir = "data"; // output directory
@@ -93,6 +94,7 @@ namespace vmc
                         {"seed", std::to_string(run.seed)},
                         {"n_therm", std::to_string(run.n_therm)},
                         {"refresh_every", std::to_string(run.refresh_every)},
+                        {"max_tries", std::to_string(run.max_tries)},
                         {"observable", run.observable},
                         {"layout", "one row per bin; column c*n_obs + k = chain c, observable k"},
                         {"scalar", is_complex_v<T> ? "complex" : "real"},
@@ -171,6 +173,7 @@ namespace vmc
                         {"n_bins", std::to_string(opt.n_bins)},
                         {"bin", std::to_string(opt.bin)},
                         {"refresh_every", std::to_string(opt.refresh_every)},
+                        {"max_tries", std::to_string(opt.max_tries)},
                         {"n_iter", std::to_string(history.rows())},
                         {"columns", "iter E E_err |dalpha| acceptance alpha_1..alpha_P (E total, at previous alpha)"}};
         h.insert(h.end(), r.begin(), r.end());

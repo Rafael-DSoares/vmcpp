@@ -36,7 +36,8 @@ namespace vmc
         long n_therm_iter = 5;     // re-thermalization sweeps after each parameter change
         long n_bins = 10;          // bins per chain and iteration (error bar of E)
         long bin = 20;             // sweeps per bin -> n_bins * bin measured sweeps per chain
-        int64_t refresh_every = 100;
+        int64_t refresh_every = 100; // rebuild each walker's State every this many sweeps
+        int64_t max_tries = 100;     // attempts to find a starting configuration with psi != 0
     };
 
     template <class WF>
@@ -46,9 +47,9 @@ namespace vmc
         using T = typename WF::scalar;
 
         // wf is optimized in place: it must outlive this object, and must not be used for sampling
-        // elsewhere while step()/run() executes. H must outlive this object.
+        // elsewhere while step()/run() executes. H is copied.
         SR(WF &wf, const Heisenberg &H, int64_t n_chains, uint64_t seed, const SROptions &opt = {})
-            : wf_(wf), H_(H), opt_(opt), sampler_(wf, n_chains, seed), P_(wf.num_params())
+            : wf_(wf), H_(H), opt_(opt), sampler_(wf, n_chains, opt.refresh_every, opt.max_tries, seed), P_(wf.num_params())
         {
             if (opt_.n_bins < 1 || opt_.bin < 1)
                 throw std::invalid_argument("SR: n_bins and bin must be >= 1");
@@ -100,7 +101,7 @@ namespace vmc
 
     private:
         WF &wf_;
-        const Heisenberg &H_;
+        const Heisenberg H_; // own copy: SR(wf, j1j2j3(...), ...) must not dangle
         SROptions opt_;
         Sampler<WF> sampler_;
         int64_t P_;
@@ -129,7 +130,7 @@ namespace vmc
             const Heisenberg &H = H_;
             auto measure = [&H, P, K](const WF &wf, const typename WF::State &st, const Config &cfg)
             {
-                const T e = local_energy(H, wf, st, cfg);
+                const T e = heisenberg_local_energy(H, wf, st, cfg);
                 const Vec<T> O = wf.log_derivs(st, cfg);
                 if (O.size() != P)
                     throw std::runtime_error("SR: log_derivs returned " + std::to_string(O.size()) +
@@ -144,7 +145,7 @@ namespace vmc
             };
 
             const long n_therm = thermalized_ ? opt_.n_therm_iter : opt_.n_therm_first;
-            const Samples<T> res = sampler_.run(measure, n_therm, opt_.n_bins, opt_.bin, opt_.refresh_every);
+            const Samples<T> res = sampler_.run(measure, n_therm, opt_.n_bins, opt_.bin);
             thermalized_ = true;
 
             // every chain has the same number of bins, each of the same length: plain mean of all rows

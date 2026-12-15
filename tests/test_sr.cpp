@@ -183,7 +183,7 @@ static Exact exact(const WF &wf, const Heisenberg &H, const std::vector<Config> 
     {
         const auto st = wf.init_state(cfgs[x]);
         const double w = std::exp(2 * (lp[x] - lmax));
-        const double e = local_energy(H, wf, st, cfgs[x]);
+        const double e = heisenberg_local_energy(H, wf, st, cfgs[x]);
         const Vec<double> o = wf.log_derivs(st, cfgs[x]);
         Z += w;
         E += w * e;
@@ -203,7 +203,7 @@ int main()
     const TriangularLattice lat(4, 4);
     const int64_t N = lat.num_sites();
     const Heisenberg H = square_heisenberg(lat);                       // toy model
-    const Heisenberg Htri = j1j2j3_triangular(lat, 1.0, 0.0, 0.0);    // for the DSL check
+    const Heisenberg Htri = j1j2j3(lat, 1.0, 0.0, 0.0);    // for the DSL check
     const std::vector<Config> cfgs = sz0_configs(N);
     std::printf("4x4 square-lattice Heisenberg (a1, a2 bonds), %zu configurations\n", cfgs.size());
 
@@ -228,8 +228,8 @@ int main()
         }
         check(err < 1e-8, "log_derivs == finite differences of ln psi", err);
 
-        Sampler<ToyJastrow> s(wf, 2, 1);
-        s.run([](const auto &, const auto &, const Config &) { return Vec<double>::Zero(1); }, 20, 1, 1, 0);
+        Sampler<ToyJastrow> s(wf, 2, /*refresh_every=*/0, /*max_tries=*/100, 1);
+        s.run([](const auto &, const auto &, const Config &) { return Vec<double>::Zero(1); }, 20, 1, 1);
         wf.set_params(Vec<double>{{0.2, -0.4}});
         s.reset_state();
         double d = 0;

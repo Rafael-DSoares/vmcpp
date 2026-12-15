@@ -93,7 +93,7 @@ int main()
         bool ok = true;
         for (uint64_t c = 0; c < 16; ++c)
         {
-            const Walker<DSL<double>> w(wf, 42, c);
+            const Walker<DSL<double>> w(wf, /*refresh_every=*/1000, /*max_tries=*/100, 42, c);
             const Config &cfg = w.config();
             ok = ok && cfg.size() == lat.num_sites() && (cfg.sigma.array() > 0).count() == lat.num_sites() / 2;
         }

@@ -151,7 +151,7 @@ static double run_checks(const TriangularLattice &lat, const FermionBC &bc, cons
             }
         const double w = std::norm(B.psi(a));
         norm += w;
-        e_loc_sum += w * local_energy(H, wf, st, c);
+        e_loc_sum += w * heisenberg_local_energy(H, wf, st, c);
     }
     check(max_ratio_err < 1e-9, "ratio vs exact determinant ratio", max_ratio_err);
 
@@ -198,7 +198,7 @@ int main()
 {
     {
         const TriangularLattice lat(4, 4);
-        const Heisenberg H = j1j2j3_triangular(lat, 1.0, 0.0, 0.0);
+        const Heisenberg H = j1j2j3(lat, 1.0, 0.0, 0.0);
         const double e_dsl = run_checks<double>(lat, dsl_closed_shell_bc(lat), H);
         Basis<double> B;
         { // GS energy needs only the basis, not psi
@@ -211,22 +211,41 @@ int main()
     }
     {
         const TriangularLattice lat(4, 4);
-        run_checks<double>(lat, dsl_closed_shell_bc(lat), j1j2j3_triangular(lat, 1.0, 0.5, 0.0));
+        run_checks<double>(lat, dsl_closed_shell_bc(lat), j1j2j3(lat, 1.0, 0.5, 0.0));
     }
     {
         const TriangularLattice lat(4, 3);
-        run_checks<double>(lat, dsl_closed_shell_bc(lat), j1j2j3_triangular(lat, 1.0, 0.0, 0.0));
+        run_checks<double>(lat, dsl_closed_shell_bc(lat), j1j2j3(lat, 1.0, 0.0, 0.0));
     }
     { // complex orbitals: twisted fermion boundary conditions
         const TriangularLattice lat(4, 3);
         run_checks<cplx>(lat, FermionBC{std::polar(1.0, 0.7), std::polar(1.0, 0.3)},
-                         j1j2j3_triangular(lat, 1.0, 0.0, 0.0));
+                         j1j2j3(lat, 1.0, 0.0, 0.0));
+    }
+    { // dsl_twist_bc: gapped and C3-symmetric (equal mean-field bond energy along a1, a2, a2-a1)
+        std::printf("dsl_twist_bc\n");
+        for (int L : {4, 6, 8, 10})
+        {
+            const TriangularLattice lat(L, L);
+            const DSL<cplx> wf(lat, dsl_twist_bc(lat));
+            const Mat<cplx> U = wf.orbitals();
+            const Mat<cplx> G = U.conjugate() * U.transpose(); // G(i,j) = <c^dag_i c_j>
+            const Mat<cplx> Hmf = dsl_hopping(lat, dsl_twist_bc(lat));
+            double e[3] = {0, 0, 0};
+            for (const Bond &b : lat.nn_bonds())
+                e[b.dir] += 2 * std::real(Hmf(b.i, b.j) * G(b.i, b.j));
+            const double asym = std::max(std::abs(e[0] - e[1]), std::abs(e[1] - e[2]));
+            check(wf.gap() > 1e-3 && asym < 1e-10, ("L = " + std::to_string(L) + ": gap > 0, C3 bond energies").c_str(), asym);
+        }
+        const TriangularLattice lat(4, 4);
+        const double e = run_checks<cplx>(lat, dsl_twist_bc(lat), j1j2j3(lat, 1.0, 0.0, 0.0)) / lat.num_sites();
+        check(std::abs(e - (-0.523832)) < 1e-6, "4x4 twisted E/N = -0.523832", std::abs(e + 0.523832));
     }
     { // J3 on L = 4 double-counts 3rd-neighbor pairs and must be rejected
         bool threw = false;
         try
         {
-            j1j2j3_triangular(TriangularLattice(4, 4), 1.0, 0.0, 0.1);
+            j1j2j3(TriangularLattice(4, 4), 1.0, 0.0, 0.1);
         }
         catch (const std::invalid_argument &)
         {

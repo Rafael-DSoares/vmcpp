@@ -69,7 +69,7 @@ static Samples<T> read_back(const std::string &path, Meta &h)
             }
     auto counts = [&](const std::string &key)
     {
-        Eigen::Matrix<long, -1, 1> v(n_chains);
+        Eigen::Matrix<int64_t, -1, 1> v(n_chains);
         std::istringstream is(meta_get(h, key));
         for (long c = 0; c < n_chains; ++c)
             is >> v(c);
@@ -83,11 +83,11 @@ static Samples<T> read_back(const std::string &path, Meta &h)
 // Two observables per measurement: E_loc and S^z_0 S^z_1 (checks the chain-major layout).
 static auto energy_and_szsz(const Heisenberg &H)
 {
-    return [&H](const auto &wf, const auto &st, const Config &cfg)
+    return [H](const auto &wf, const auto &st, const Config &cfg)
     {
         using T = typename std::decay_t<decltype(wf)>::scalar;
         Vec<T> v(2);
-        v(0) = local_energy(H, wf, st, cfg);
+        v(0) = heisenberg_local_energy(H, wf, st, cfg);
         v(1) = T(0.25 * cfg.sigma(0) * cfg.sigma(1));
         return v;
     };
@@ -109,13 +109,14 @@ static void round_trip(const char *name, const TriangularLattice &lat, const Fer
     run.n_bins = 50;
     run.bin = 3;
     run.refresh_every = 20;
+    run.max_tries = 100;
     run.sr = sr;
     run.dir = dir;
     run.observable = "E_loc total, Sz_0 Sz_1";
 
-    const Heisenberg H = j1j2j3_triangular(lat, run.J1, run.J2, run.J3);
+    const Heisenberg H = j1j2j3(lat, run.J1, run.J2, run.J3);
     const auto res =
-        run_chains(wf, energy_and_szsz(H), run.n_chains, run.n_therm, run.n_bins, run.bin, run.refresh_every, run.seed);
+        run_chains(wf, energy_and_szsz(H), run.n_chains, run.n_therm, run.n_bins, run.bin, run.refresh_every, run.max_tries, run.seed);
 
     const std::string path = run_filename(wf, run);
     std::printf("  %s\n", path.c_str());
@@ -147,9 +148,9 @@ static void bin_consistency()
     std::printf("Binning\n");
     const TriangularLattice lat(4, 4);
     const DSL<double> wf(lat, dsl_closed_shell_bc(lat));
-    const Heisenberg H = j1j2j3_triangular(lat, 1.0, 0.0, 0.0);
-    const auto full = run_chains(wf, energy_and_szsz(H), 2, 10, 40, 1, 7, 5);
-    const auto binned = run_chains(wf, energy_and_szsz(H), 2, 10, 10, 4, 7, 5);
+    const Heisenberg H = j1j2j3(lat, 1.0, 0.0, 0.0);
+    const auto full = run_chains(wf, energy_and_szsz(H), 2, 10, 40, 1, 7, 100, 5);
+    const auto binned = run_chains(wf, energy_and_szsz(H), 2, 10, 10, 4, 7, 100, 5);
     double diff = 0.0;
     for (int c = 0; c < 2; ++c)
         for (int b = 0; b < 10; ++b)
@@ -173,18 +174,22 @@ int main()
         run.L1 = 4;
         run.L2 = 4;
         run.seed = 7;
-        check(run_filename(wf, run) == "data/DSL_bcPA_L4x4_J1-1.00000_J2-0.00000_J3-0.00000_fixed_s7.dat",
-              "DSL_bcPA_L4x4_J1-1.00000_J2-0.00000_J3-0.00000_fixed_s7.dat", 0.0);
+        check(run_filename(wf, run) == "data/DSL_bcP_A_L4x4_J1-1.00000_J2-0.00000_J3-0.00000_fixed_s7.dat",
+              "DSL_bcP_A_L4x4_J1-1.00000_J2-0.00000_J3-0.00000_fixed_s7.dat", 0.0);
         run.J2 = 0.125;
         run.sr = true;
-        check(run_filename(wf, run) == "data/DSL_bcPA_L4x4_J1-1.00000_J2-0.12500_J3-0.00000_sr_s7.dat",
-              "DSL_bcPA_L4x4_J1-1.00000_J2-0.12500_J3-0.00000_sr_s7.dat", 0.0);
+        check(run_filename(wf, run) == "data/DSL_bcP_A_L4x4_J1-1.00000_J2-0.12500_J3-0.00000_sr_s7.dat",
+              "DSL_bcP_A_L4x4_J1-1.00000_J2-0.12500_J3-0.00000_sr_s7.dat", 0.0);
         check(coupling_str(-0.0) == "0.00000" && coupling_str(-0.3) == "-0.30000" &&
                   coupling_str(0.123456) == "0.12346",
               "coupling_str: 5 decimals, no -0.00000", 0.0);
         const DSL<cplx> wfc(TriangularLattice(4, 3), FermionBC{std::polar(1.0, 0.7), std::polar(1.0, 0.3)});
         std::printf("  twisted tag: %s\n", wfc.tag().c_str());
-        check(wfc.tag() == "DSL_bcT0.2228T0.09549", "twisted BC tag", 0.0);
+        check(wfc.tag() == "DSL_bcT0.2228_T0.09549", "twisted BC tag", 0.0);
+        const TriangularLattice l66(6, 6);
+        const DSL<cplx> wft(l66, dsl_twist_bc(l66));
+        std::printf("  dsl_twist_bc tag (6x6): %s\n", wft.tag().c_str());
+        check(wft.tag() == "DSL_bcpi3_-pi3", "dsl_twist_bc tag (6x6)", 0.0);
     }
 
     const TriangularLattice l44(4, 4), l43(4, 3);

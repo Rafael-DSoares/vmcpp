@@ -24,41 +24,44 @@ int main(int argc, char **argv)
     run.bin = argc > 8 ? std::atol(argv[8]) : 1;
     run.n_therm = 10000;
     run.refresh_every = 1000;
+    run.max_tries = 100;
     run.sr = false;
 
     const vmc::TriangularLattice lat(run.L1, run.L2);
-    const vmc::Heisenberg H = vmc::j1j2j3_triangular(lat, run.J1, run.J2, run.J3);
+
+    const vmc::Heisenberg H = vmc::j1j2j3(lat, run.J1, run.J2, run.J3);
     const int N = lat.num_sites();
 
-//    const vmc::FermionBC bc = vmc::dsl_closed_shell_bc(lat);
-
-    const vmc::FermionBC bc{1.0, 1.0}; // PP (periodic in both directions)
-
-    const vmc::DSL<double> wf(lat, bc);
+    // Twisted spinon BC: avoids the Dirac nodes and keeps C3 (see dsl_twist_bc).
+    const vmc::FermionBC bc = vmc::dsl_twist_bc(lat);
+    const vmc::DSL<vmc::cplx> wf(lat, bc);
 
     std::printf("L = %d x %d, J2 = %g, J3 = %g, %zu bonds\n", run.L1, run.L2, run.J2, run.J3, H.terms.size());
+    std::printf("fermion BC (%s), mean-field gap %.4e, %lld variational parameters\n", vmc::bc_tag(bc).c_str(),
+                wf.gap(), static_cast<long long>(wf.num_params()));
 
-    std::printf("fermion BC (%+g, %+g), mean-field gap %.4e, %lld variational parameters\n", bc.b1.real(),
-                bc.b2.real(), wf.gap(), static_cast<long long>(wf.num_params()));
+    // lets get walker working and pass wf:
+    const auto res = vmc::run_chains(wf, vmc::energy_observable(H), run.n_chains, run.n_therm, run.n_bins, run.bin, run.refresh_every, run.max_tries, run.seed);
 
-    const auto res = vmc::run_chains(wf, vmc::energy_observable(H), run.n_chains, run.n_therm, run.n_bins, run.bin,
-                                     run.refresh_every, run.seed);
-
-    // E/N from independent chain means (observable 0 = E_loc)
+    // E/N from independent chain means (observable 0 = E_loc). E_loc is complex per sample for a
+    // complex psi; only its average is real, so take the real part of each chain mean.
     vmc::Vec<double> cm(run.n_chains);
+    double max_imag = 0;
     for (int c = 0; c < run.n_chains; ++c)
-        cm(c) = res.data[c].col(0).mean() / N;
+    {
+        const vmc::cplx m = res.data[c].col(0).mean() / double(N);
+        cm(c) = m.real();
+        max_imag = std::max(max_imag, std::abs(m.imag()));
+    }
 
     const double mean = cm.mean();
-
     const double err = run.n_chains > 1
                            ? std::sqrt((cm.array() - mean).square().sum() / (run.n_chains * (run.n_chains - 1.0)))
                            : NAN;
 
-
     std::printf("%d chains x %ld sweeps, acceptance %.3f\n", run.n_chains, run.n_bins * run.bin,
                 double(res.accepted.sum()) / res.proposed.sum());
-    std::printf("E/N = %.6f +- %.6f\n", mean, err);
+    std::printf("E/N = %.6f +- %.6f   (max |Im| of chain means %.1e)\n", mean, err, max_imag);
 
     const std::string path = vmc::run_filename(wf, run);
     vmc::write_samples(path, wf, run, res);
