@@ -1,8 +1,9 @@
 ///// Rafael D. Soares @ 2026
 ///// Saving Markov-chain measurements (plain text, self-describing).
 /////
-///// File name:  <dir>/<wf.tag()>_L<L1>x<L2>_J1-<J1>_J2-<J2>_J3-<J3>_<fixed|sr>_s<seed>.dat
-/////   e.g. data/DSL_bcPA_L6x6_J1-1.00000_J2-0.12500_J3-0.00000_fixed_s42.dat
+///// File name:  <dir>/<name>_<wf.tag()>_L<L1>x<L2>_J1-<J1>_J2-<J2>_J3-<J3>_<fixed|sr>_s<seed>.dat
+/////   e.g. data/energy_DSL_bcP_A_L6x6_J1-1.00000_J2-0.12500_J3-0.00000_fixed_s42.dat
+/////   name: set by the user (RunInfo::name), says what was measured.
 /////   Couplings always with 5 decimals (coupling_str), for consistent phase-diagram scans.
 /////   The WF part is chosen by each ansatz (tag()); the rest is generic.
 /////   fixed: measurement at fixed variational parameters;  sr: stochastic-reconfiguration run.
@@ -10,6 +11,7 @@
 ///// File layout (Samples of walker.hpp, K observables per measurement):
 /////   # my_vmc samples v2
 /////   # <key> = <value>                 wf.meta(), run parameters, bin, n_bins, n_obs, ...
+/////   # observables = <name_0> ... <name_K-1>   one name per observable k (RunInfo::observables)
 /////   x(b=0, c=0, k=0) .. x(0, 0, K-1)  x(0, 1, 0) ...   one row per bin, chain-major columns:
 /////   ...                               column c*K + k = chain c, observable k
 /////                                     complex: Re Im pairs, i.e. 2 columns per value
@@ -49,15 +51,24 @@ namespace vmc
         long bin = 1;               // sweeps averaged per stored row
         int refresh_every = 0;      // rebuild each walker's State every this many sweeps (<= 0: never)
         int max_tries = 0;          // attempts to find a starting configuration with psi != 0 (>= 1)
-        std::string observable = "E_loc total (not per site)"; // header description of the columns
+        std::string name;                     // what was measured, first part of the file name (e.g. "energy")
+        std::vector<std::string> observables; // one name per observable k = column of measure() (no spaces)
         bool sr = false;          // false: fixed parameters, true: SR optimization
         std::string dir = "data"; // output directory
     };
 
+    // Throws unless s is non-empty and has no whitespace or '/' (file names, space-separated header).
+    inline void check_label(const std::string &s, const std::string &what)
+    {
+        if (s.empty() || s.find_first_of(" \t\n/") != std::string::npos)
+            throw std::invalid_argument(what + ": '" + s + "' must be non-empty, without spaces or '/'");
+    }
+
     template <class WF>
     std::string run_filename(const WF &wf, const RunInfo &run)
     {
-        const std::string name = wf.tag() + "_L" + std::to_string(run.L1) + "x" + std::to_string(run.L2) +
+        check_label(run.name, "RunInfo::name");
+        const std::string name = run.name + "_" + wf.tag() + "_L" + std::to_string(run.L1) + "x" + std::to_string(run.L2) +
                                  "_J1-" + coupling_str(run.J1) + "_J2-" + coupling_str(run.J2) + "_J3-" +
                                  coupling_str(run.J3) + (run.sr ? "_sr" : "_fixed") + "_s" + std::to_string(run.seed) +
                                  ".dat";
@@ -81,6 +92,16 @@ namespace vmc
         for (const auto &d : res.data)
             if (d.rows() != res.n_bins() || d.cols() != res.n_obs())
                 throw std::invalid_argument("write_samples: chains with different shapes");
+        if (static_cast<Eigen::Index>(run.observables.size()) != res.n_obs())
+            throw std::invalid_argument("write_samples: RunInfo::observables has " +
+                                        std::to_string(run.observables.size()) + " names, measure() returned " +
+                                        std::to_string(res.n_obs()) + " values");
+        std::string obs;
+        for (const auto &o : run.observables)
+        {
+            check_label(o, "RunInfo::observables");
+            obs += (obs.empty() ? "" : " ") + o;
+        }
 
         Meta h = {{"format", "my_vmc samples v2"}};
         for (const auto &kv : wf.meta())
@@ -95,7 +116,7 @@ namespace vmc
                         {"n_therm", std::to_string(run.n_therm)},
                         {"refresh_every", std::to_string(run.refresh_every)},
                         {"max_tries", std::to_string(run.max_tries)},
-                        {"observable", run.observable},
+                        {"observables", obs},
                         {"layout", "one row per bin; column c*n_obs + k = chain c, observable k"},
                         {"scalar", is_complex_v<T> ? "complex" : "real"},
                         {"bin", std::to_string(res.bin)},

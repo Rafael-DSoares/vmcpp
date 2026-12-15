@@ -1,6 +1,6 @@
 // Round trip of the samples files (io.hpp) and the file-name convention.
 //
-//  1. run_filename = <dir>/<wf.tag()>_L.._J1-.._J2-.._J3-.._<fixed|sr>_s<seed>.dat
+//  1. run_filename = <dir>/<name>_<wf.tag()>_L.._J1-.._J2-.._J3-.._<fixed|sr>_s<seed>.dat
 //  2. write_samples -> reading back gives bit-identical data (2 observables, bin = 3), counts
 //     and header entries (real and complex wave functions).
 //  3. bin averages equal the means of the unbinned series of the same chain.
@@ -112,7 +112,8 @@ static void round_trip(const char *name, const TriangularLattice &lat, const Fer
     run.max_tries = 100;
     run.sr = sr;
     run.dir = dir;
-    run.observable = "E_loc total, Sz_0 Sz_1";
+    run.name = "energy-szsz";
+    run.observables = {"E_loc", "Sz0Sz1"};
 
     const Heisenberg H = j1j2j3(lat, run.J1, run.J2, run.J3);
     const auto res =
@@ -137,9 +138,22 @@ static void round_trip(const char *name, const TriangularLattice &lat, const Fer
     check(back.accepted == res.accepted && back.proposed == res.proposed, "accepted / proposed preserved", 0.0);
     check(meta_get(h, "wf") == "DSL" && meta_get(h, "mode") == (sr ? "sr" : "fixed") &&
               meta_get(h, "L1") == std::to_string(lat.L1()) && meta_get(h, "J2") == to_str(J2) &&
-              meta_get(h, "seed") == "3" && meta_get(h, "observable") == run.observable &&
+              meta_get(h, "seed") == "3" && meta_get(h, "observables") == "E_loc Sz0Sz1" &&
               meta_get(h, "n_sweeps") == "150",
-          "header entries (wf, mode, L1, J2, seed, observable, n_sweeps)", 0.0);
+          "header entries (wf, mode, L1, J2, seed, observables, n_sweeps)", 0.0);
+
+    bool threw = false;
+    try
+    {
+        RunInfo bad = run;
+        bad.observables = {"E_loc"}; // 1 name for 2 values
+        write_samples(path, wf, bad, res);
+    }
+    catch (const std::invalid_argument &)
+    {
+        threw = true;
+    }
+    check(threw, "observables count != n_obs rejected", 0.0);
 }
 
 // Bin averages of a run with bin = 4 equal the 4-sweep means of the same run with bin = 1.
@@ -174,12 +188,23 @@ int main()
         run.L1 = 4;
         run.L2 = 4;
         run.seed = 7;
-        check(run_filename(wf, run) == "data/DSL_bcP_A_L4x4_J1-1.00000_J2-0.00000_J3-0.00000_fixed_s7.dat",
-              "DSL_bcP_A_L4x4_J1-1.00000_J2-0.00000_J3-0.00000_fixed_s7.dat", 0.0);
+        bool threw = false;
+        try
+        {
+            run_filename(wf, run); // name not set
+        }
+        catch (const std::invalid_argument &)
+        {
+            threw = true;
+        }
+        check(threw, "empty RunInfo::name rejected", 0.0);
+        run.name = "energy";
+        check(run_filename(wf, run) == "data/energy_DSL_bcP_A_L4x4_J1-1.00000_J2-0.00000_J3-0.00000_fixed_s7.dat",
+              "energy_DSL_bcP_A_L4x4_J1-1.00000_J2-0.00000_J3-0.00000_fixed_s7.dat", 0.0);
         run.J2 = 0.125;
         run.sr = true;
-        check(run_filename(wf, run) == "data/DSL_bcP_A_L4x4_J1-1.00000_J2-0.12500_J3-0.00000_sr_s7.dat",
-              "DSL_bcP_A_L4x4_J1-1.00000_J2-0.12500_J3-0.00000_sr_s7.dat", 0.0);
+        check(run_filename(wf, run) == "data/energy_DSL_bcP_A_L4x4_J1-1.00000_J2-0.12500_J3-0.00000_sr_s7.dat",
+              "energy_DSL_bcP_A_L4x4_J1-1.00000_J2-0.12500_J3-0.00000_sr_s7.dat", 0.0);
         check(coupling_str(-0.0) == "0.00000" && coupling_str(-0.3) == "-0.30000" &&
                   coupling_str(0.123456) == "0.12346",
               "coupling_str: 5 decimals, no -0.00000", 0.0);

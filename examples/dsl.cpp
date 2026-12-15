@@ -26,6 +26,8 @@ int main(int argc, char **argv)
     run.refresh_every = 1000;
     run.max_tries = 100;
     run.sr = false;
+    run.name = "energy";          // first part of the file name
+    run.observables = {"E_loc"};  // one name per value returned by the measure function
 
     const vmc::TriangularLattice lat(run.L1, run.L2);
 
@@ -38,7 +40,7 @@ int main(int argc, char **argv)
 
     std::printf("L = %d x %d, J2 = %g, J3 = %g, %zu bonds\n", run.L1, run.L2, run.J2, run.J3, H.terms.size());
     std::printf("fermion BC (%s), mean-field gap %.4e, %lld variational parameters\n", vmc::bc_tag(bc).c_str(),
-                wf.gap(), static_cast<long long>(wf.num_params()));
+                wf.gap(), static_cast<int64_t>(wf.num_params()));
 
     // lets get walker working and pass wf:
     const auto res = vmc::run_chains(wf, vmc::energy_observable(H), run.n_chains, run.n_therm, run.n_bins, run.bin, run.refresh_every, run.max_tries, run.seed);
@@ -47,7 +49,7 @@ int main(int argc, char **argv)
     // complex psi; only its average is real, so take the real part of each chain mean.
     vmc::Vec<double> cm(run.n_chains);
     double max_imag = 0;
-    for (int c = 0; c < run.n_chains; ++c)
+    for (int64_t c = 0; c < run.n_chains; ++c)
     {
         const vmc::cplx m = res.data[c].col(0).mean() / double(N);
         cm(c) = m.real();

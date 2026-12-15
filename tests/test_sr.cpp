@@ -305,6 +305,7 @@ int main()
         run.n_chains = 16;
         run.sr = true;
         run.dir = dir;
+        run.name = "srlog";
         const std::string path = run_filename(wf, run);
         write_sr_log(path, wf, run, opt, sr.history());
         std::ifstream in(path);
